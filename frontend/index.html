@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Knowledge Distillation Lab — StudentMLP</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="bg-glow"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">KD</div>
+      <div>
+        <h1>Knowledge Distillation Lab</h1>
+        <p class="subtitle">Backend connected directly to <code>Knowledge_DIstillation_in_Deep_Learning.ipynb</code></p>
+      </div>
+    </div>
+
+    <div class="status-group">
+      <div id="connBadge" class="conn-badge offline" title="Backend connection status">
+        <span class="dot"></span>
+        <span id="connText">Connecting…</span>
+      </div>
+      <button id="reconnectBtn" class="btn btn-ghost btn-sm" type="button">Ping</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="distillGate" class="gate-banner">
+      <div>
+        <strong>Distillation Required</strong>
+        <span>Run Knowledge Distillation first to train <code>TeacherMLP</code> and distill <code>StudentMLP</code> before predicting or evaluating.</span>
+      </div>
+      <button id="gateDistillBtn" class="btn btn-primary btn-sm" type="button">Distill Now</button>
+    </div>
+
+    <section class="studio-grid">
+      <!-- Left: Input Studio -->
+      <div class="card panel-input">
+        <div class="card-header">
+          <h2>Input Studio</h2>
+          <div class="tabs" role="tablist">
+            <button class="tab active" data-mode="draw" role="tab" aria-selected="true">Draw</button>
+            <button class="tab" data-mode="upload" role="tab" aria-selected="false">Upload</button>
+            <button class="tab" data-mode="mnist" role="tab" aria-selected="false">MNIST Test</button>
+          </div>
+        </div>
+
+        <!-- Mode 1: Draw -->
+        <div id="mode-draw" class="mode-pane active">
+          <div class="canvas-stage">
+            <div class="canvas-wrap">
+              <canvas id="drawCanvas" width="280" height="280"></canvas>
+              <div id="gridOverlay" class="grid-overlay hidden"></div>
+              <div id="canvasHint" class="canvas-hint">Draw a digit (0–9)</div>
+            </div>
+          </div>
+
+          <div class="controls-row">
+            <div class="btn-group">
+              <button id="undoBtn" class="btn btn-secondary" type="button">Undo</button>
+              <button id="clearBtn" class="btn btn-secondary" type="button">Clear</button>
+            </div>
+          </div>
+
+          <div class="toggles-grid">
+            <label class="control-item" style="grid-column: 1 / -1;">
+              <span>Brush: <strong id="brushVal">18</strong>px</span>
+              <input id="brushSize" type="range" min="10" max="30" value="18" />
+            </label>
+            <label class="switch-item">
+              <input id="autoCenter" type="checkbox" checked />
+              <span>MNIST Auto-Center</span>
+            </label>
+            <label class="switch-item">
+              <input id="showGrid" type="checkbox" />
+              <span>28×28 Grid</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Mode 2: Upload -->
+        <div id="mode-upload" class="mode-pane">
+          <label id="dropZone" class="drop-zone" for="fileInput">
+            <input id="fileInput" type="file" accept="image/*" hidden />
+            <div class="drop-icon">↑</div>
+            <p class="drop-title">Drop a digit image or click to browse</p>
+            <p class="drop-sub">PNG, JPG, WEBP · Auto-converts to 28×28 grayscale</p>
+          </label>
+          <div class="toggles-grid upload-opts">
+            <label class="switch-item">
+              <input id="invertUpload" type="checkbox" />
+              <span>Invert Colors (black on white)</span>
+            </label>
+            <label class="switch-item">
+              <input id="centerUpload" type="checkbox" checked />
+              <span>MNIST Auto-Center</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Mode 3: MNIST Test Set -->
+        <div id="mode-mnist" class="mode-pane">
+          <div class="mnist-toolbar">
+            <span class="muted">Real samples from <code>./data/MNIST</code> test set</span>
+            <button id="shuffleSamplesBtn" class="btn btn-secondary btn-sm" type="button">Shuffle 12</button>
+          </div>
+          <div id="mnistGrid" class="mnist-grid"></div>
+        </div>
+
+        <!-- 28x28 Model Input Preview -->
+        <div class="preview-strip">
+          <canvas id="previewCanvas" width="28" height="28" class="preview-box"></canvas>
+          <div class="preview-meta">
+            <div class="preview-title">Model Input Tensor (28×28)</div>
+            <div id="previewDetail" class="preview-sub">Waiting for input · <code>ToTensor → Normalize(0.5, 0.5)</code></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Live Inference & Distillation Analytics -->
+      <div class="card panel-output">
+        <div class="card-header">
+          <h2>Student Inference</h2>
+          <span id="latencyBadge" class="pill pill-mono">— ms</span>
+        </div>
+
+        <div class="hero-prediction">
+          <div class="pred-digit-box">
+            <span id="predDigit" class="pred-digit">—</span>
+          </div>
+          <div class="pred-stats">
+            <div class="pred-label-row">
+              <span class="muted">Predicted Digit</span>
+              <span id="truthBadge" class="truth-badge hidden"></span>
+            </div>
+            <div class="confidence-row">
+              <span id="predConf" class="pred-conf">0.0%</span>
+              <span class="conf-tag">confidence</span>
+            </div>
+            <div id="runnerUp" class="runner-up muted">Draw, upload, or select an MNIST sample</div>
+          </div>
+        </div>
+
+        <!-- 10-Class Probabilities -->
+        <div class="section-block">
+          <div class="section-head">
+            <h3>Class Probabilities</h3>
+            <span class="muted mono-sm">softmax(logits) · T = 1.0</span>
+          </div>
+          <div id="probBars" class="prob-bars"></div>
+        </div>
+
+        <!-- Distillation Temperature Explorer -->
+        <div class="section-block temp-block">
+          <div class="section-head">
+            <div>
+              <h3>Distillation Temperature Explorer</h3>
+              <p class="muted small">Inspect how soft targets (notebook <code>T = 2.0</code>) expose dark knowledge across classes</p>
+            </div>
+            <div class="temp-readout">
+              <span>T = <strong id="tempVal">2.0</strong></span>
+              <button id="resetTempBtn" class="btn btn-ghost btn-xs" type="button">Reset 2.0</button>
+            </div>
+          </div>
+          <input id="tempSlider" type="range" min="1.0" max="10.0" step="0.5" value="2.0" class="temp-slider" />
+          <div id="softBars" class="soft-bars"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom: Architecture & Full Benchmark -->
+    <section class="bottom-grid">
+      <div class="card">
+        <div class="card-header">
+          <h2>Distillation Architecture</h2>
+          <span class="pill pill-accent">5.26× Compression</span>
+        </div>
+        <div class="arch-flow">
+          <div class="arch-node teacher">
+            <div class="node-tag">TeacherMLP</div>
+            <div class="node-layers">784 → 512 → 256 → 10</div>
+            <div class="node-meta">535,818 params · 2 hidden layers</div>
+          </div>
+          <div class="arch-arrow">
+            <span class="arrow-label">KLDiv (T=2.0, α=0.7) + CE (0.3)</span>
+            <span class="arrow-line">→</span>
+          </div>
+          <div class="arch-node student">
+            <div class="node-tag">StudentMLP (Active)</div>
+            <div class="node-layers">784 → 128 → 10</div>
+            <div id="studentParamMeta" class="node-meta">101,770 params · 1 hidden layer</div>
+          </div>
+        </div>
+        <div class="kpi-strip">
+          <div class="kpi">
+            <span class="kpi-val">81.0%</span>
+            <span class="kpi-lbl">Param Reduction</span>
+          </div>
+          <div class="kpi">
+            <span class="kpi-val">T = 2.0</span>
+            <span class="kpi-lbl">Temperature</span>
+          </div>
+          <div class="kpi">
+            <span class="kpi-val">α = 0.7</span>
+            <span class="kpi-lbl">Soft Loss Weight</span>
+          </div>
+          <div class="kpi">
+            <span class="kpi-val">19%</span>
+            <span class="kpi-lbl">Model Footprint</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>MNIST Test Benchmark (10,000 images)</h2>
+          <button id="evalBtn" class="btn btn-primary btn-sm" type="button" disabled>Run Evaluation</button>
+        </div>
+        <div id="evalSummary" class="eval-summary">
+          <div class="eval-placeholder muted">
+            Distill the student model first, then click <strong>Run Evaluation</strong> to benchmark it on all 10,000 MNIST test images.
+          </div>
+        </div>
+        <div id="perClassChart" class="per-class-chart hidden"></div>
+      </div>
+    </section>
+
+    <!-- Live Knowledge Distillation & Teacher vs Student Comparison -->
+    <section id="distillSection" class="card distill-card">
+      <div class="card-header">
+        <div>
+          <h2>Live Knowledge Distillation Visualizer</h2>
+          <p class="muted small">Runs backend notebook <code>train_teacher</code> → <code>distill</code> (T=2.0, α=0.7) and compares Teacher vs. Student accuracy</p>
+        </div>
+        <div class="distill-actions">
+          <span id="distillStatus" class="pill pill-mono">Not Distilled</span>
+          <button id="distillBtn" class="btn btn-primary" type="button">Distill</button>
+        </div>
+      </div>
+
+      <!-- 2-Phase Pipeline Progress -->
+      <div class="pipeline-grid pipeline-two">
+        <div id="phase-teacher" class="phase-card">
+          <div class="phase-top">
+            <span class="phase-title">1. Train TeacherMLP</span>
+            <span id="acc-teacher" class="phase-acc">—</span>
+          </div>
+          <div class="phase-track"><div id="bar-teacher" class="phase-fill teacher"></div></div>
+          <div id="meta-teacher" class="phase-meta">535,818 params · CrossEntropy</div>
+        </div>
+
+        <div id="phase-distill" class="phase-card">
+          <div class="phase-top">
+            <span class="phase-title">2. Distill StudentMLP</span>
+            <span id="acc-distill" class="phase-acc">—</span>
+          </div>
+          <div class="phase-track"><div id="bar-distill" class="phase-fill distill"></div></div>
+          <div id="meta-distill" class="phase-meta">101,770 params · Soft KL (70%) + Hard CE (30%)</div>
+        </div>
+      </div>
+
+      <!-- Live Charts & Comparison -->
+      <div class="distill-viz-grid">
+        <div class="viz-panel">
+          <div class="section-head">
+            <h3>Distillation Loss &amp; Soft Target Transfer</h3>
+            <div id="lossReadout" class="loss-pills">
+              <span class="pill-loss total">Total: —</span>
+              <span class="pill-loss soft">KL: —</span>
+              <span class="pill-loss hard">CE: —</span>
+            </div>
+          </div>
+          <svg id="lossSvg" class="loss-svg" viewBox="0 0 460 150" preserveAspectRatio="none">
+            <line x1="0" y1="37" x2="460" y2="37" class="svg-grid" />
+            <line x1="0" y1="75" x2="460" y2="75" class="svg-grid" />
+            <line x1="0" y1="112" x2="460" y2="112" class="svg-grid" />
+            <polyline id="lineSoft" fill="none" stroke="#818cf8" stroke-width="2" points="" />
+            <polyline id="lineHard" fill="none" stroke="#f59e0b" stroke-width="2" points="" />
+            <polyline id="lineTotal" fill="none" stroke="#22d3ee" stroke-width="2.5" points="" />
+          </svg>
+          <div class="align-head">
+            <span class="muted small">Live Soft Probability Alignment (T=2.0)</span>
+            <span id="alignDigit" class="mono-sm muted">Click Distill to stream</span>
+          </div>
+          <div id="alignBars" class="align-bars"></div>
+        </div>
+
+        <div class="viz-panel">
+          <div class="section-head">
+            <h3>Teacher vs. Student Accuracy Comparison</h3>
+            <span id="gainBadge" class="pill pill-accent hidden"></span>
+          </div>
+          <div class="cmp-bars">
+            <div class="cmp-row">
+              <span class="cmp-label">TeacherMLP <small>(535k)</small></span>
+              <div class="cmp-track"><div id="cmpTeacher" class="cmp-fill teacher"></div></div>
+              <span id="cmpTeacherVal" class="cmp-val">—</span>
+            </div>
+            <div class="cmp-row">
+              <span class="cmp-label">Student Distilled <small>(101k)</small></span>
+              <div class="cmp-track"><div id="cmpDistilled" class="cmp-fill distill"></div></div>
+              <span id="cmpDistilledVal" class="cmp-val">—</span>
+            </div>
+          </div>
+
+          <div class="align-head">
+            <span class="muted small">Per-Digit Accuracy: Teacher (indigo) vs. Distilled Student (cyan)</span>
+          </div>
+          <div id="cmpDigitChart" class="cmp-digit-chart"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
